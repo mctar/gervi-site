@@ -163,6 +163,7 @@ figcaption [data-reveal]{font-weight:500}
 const $=id=>document.getElementById(id),pages=[...document.querySelectorAll('.page')],dlg=$('viewer'),view=$('view'),root=document.documentElement
 let page,items=[],pos=-1,interactive=false
 function clear(){
+ view.querySelector('video,audio')?.pause()
  view.replaceChildren()
 }
 function stop(){
@@ -213,16 +214,39 @@ function open(title,el,solo=false){
  view.scrollTo(0,0)
  $(interactive?'contents':'close').focus({preventScroll:true})
 }
+// Both workbook views use the same player and the published asset URL.
+function workbookPlayer(n,label){
+ const src=$('asset'+n)?.textContent.trim()
+ if(!src||!/[.]mp[34]$/i.test(src))return null
+ const player=document.createElement(src.endsWith('.mp4')?'video':'audio')
+ player.controls=true
+ player.playsInline=true
+ player.setAttribute('aria-label',label)
+ player.onerror=()=>{
+  const link=document.createElement('a')
+  link.href=src
+  link.textContent='Open '+label+' directly ↗'
+  link.target='_blank'
+  link.rel='noopener'
+  link.style.textDecoration='underline'
+  player.replaceWith(link)
+ }
+ player.src=src
+ return player
+}
+function playMedia(player){
+ if(!player.play)return
+ player.play().catch(error=>{
+  // Native controls remain available if the browser requires a second tap.
+  if(error.name==='NotAllowedError'&&player.isConnected)player.focus({preventScroll:true})
+ })
+}
 function present(i){
  clear()
  pos=(i+items.length)%items.length
  const node=items[pos],n=Number(node.dataset.num),label=node.getAttribute('aria-label')
- let el
- if(n>=76&&n<=86){
-  const film=n<83
-  el=document.createElement(film?'video':'audio')
-  el.src=$('asset'+n).textContent;el.controls=true;el.playsInline=true;el.setAttribute('aria-label',label)
- }else{
+ let el=workbookPlayer(n,label)
+ if(!el){
   el=new Image();el.alt=node.classList.contains('tile')?label:node.querySelector('img').alt
   el.src=node.classList.contains('tile')?$('asset'+n).textContent:node.querySelector('img').src
   el.onclick=event=>{
@@ -232,13 +256,14 @@ function present(i){
   }
  }
  open(label+'   ·   '+(pos+1)+' / '+items.length,el)
- if(el.play)el.play().catch(()=>{})
+ playMedia(el)
 }
 $('prev').onclick=()=>present(pos-1)
 $('next').onclick=()=>present(pos+1)
 const study=$('study'),viewer=$('workview')
 let lastStudy=null,studyIndex=0
 function releaseStudy(){
+ viewer.querySelector('video,audio')?.pause()
  viewer.replaceChildren()
 }
 study.addEventListener('close',()=>{
@@ -257,15 +282,11 @@ function look(index){
  studyIndex=index
  const original=items[index],n=Number(original.dataset.num)
  const label=original.getAttribute('aria-label')
- const media=n>=76&&n<=86
  const art=index===0
  $('studyName').textContent=art?label:label+'   ·   '+index+' / '+(items.length-1)
  $('older').hidden=$('newer').hidden=art||items.length<3
- let node
- if(media){
-  const film=n<83
-  node.src=$('asset'+n).textContent;node.controls=true;node.playsInline=true;node.setAttribute('aria-label',label)
- }else{
+ let node=workbookPlayer(n,label)
+ if(!node){
   node=new Image()
   node.alt=art?original.querySelector('img').alt:label
   node.src=art?original.querySelector('img').src:$('asset'+n).textContent
@@ -278,7 +299,7 @@ function look(index){
  viewer.replaceChildren(node)
  if(!study.open){study.showModal();$('done').focus({preventScroll:true})}
  viewer.scrollTo(0,0)
- if(media)node.play().catch(()=>{})
+ playMedia(node)
 }
 function stepStudy(dir){
  if(studyIndex>0)look(1+(studyIndex-1+dir+items.length-1)%(items.length-1))
